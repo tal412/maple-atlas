@@ -121,3 +121,24 @@ html[data-atlas-overlay] #maple-atlas-concept .mc-shell {height:100dvh;}
 html[data-atlas-overlay] #maple-atlas-concept .mc-panel {width:400px;}
 html[data-atlas-overlay] #maple-atlas-concept[data-panel="progress"] #mc-route-home {display:none;}
 html[data-atlas-overlay] #maple-atlas-concept .mc-maptools {left:432px;max-width:calc(100% - 452px);}
+
+/* One view at a time in the companion's card over the game (data-atlas-view, set by the Mac app):
+   Quests, Directions and Search show only themselves, without the map behind them. */
+html[data-atlas-view],html[data-atlas-view] body,html[data-atlas-view] #maple-atlas-concept .mc-shell{background:#17181a !important;}
+html[data-atlas-view] #maple-atlas-concept #mc-companion-badge,html[data-atlas-view] #maple-atlas-concept #mc-update-bar{display:none !important;}
+html[data-atlas-view=quests] #maple-atlas-concept .mc-map,html[data-atlas-view=directions] #maple-atlas-concept .mc-map,html[data-atlas-view=search] #maple-atlas-concept .mc-workspace,
+html[data-atlas-view=quests] #maple-atlas-concept #mc-sheet-handle,html[data-atlas-view=directions] #maple-atlas-concept #mc-sheet-handle,
+html[data-atlas-view=quests] #maple-atlas-concept .mc-tabs,html[data-atlas-view=directions] #maple-atlas-concept .mc-tabs,
+html[data-atlas-view=quests] #maple-atlas-concept #mc-route-home,html[data-atlas-view=quests] #maple-atlas-concept #mc-status,html[data-atlas-view=directions] #maple-atlas-concept #mc-status,
+html[data-atlas-view=directions] #maple-atlas-concept #mc-pickstart,html[data-atlas-view=directions] #maple-atlas-concept #mc-caption,
+html[data-atlas-view=directions] #maple-atlas-concept[data-route=true] #mc-route-home{display:none !important;}
+html[data-atlas-view=quests] #maple-atlas-concept .mc-panel,html[data-atlas-view=directions] #maple-atlas-concept .mc-panel{position:absolute !important;inset:0 !important;width:auto !important;height:auto !important;max-height:none !important;display:block !important;overflow:auto !important;padding:14px 16px !important;border:0 !important;border-radius:0 !important;box-shadow:none !important;transform:none !important;background:transparent !important;}
+html[data-atlas-view=quests] #maple-atlas-concept #mc-detail,html[data-atlas-view=directions] #maple-atlas-concept #mc-detail{display:block !important;height:auto !important;overflow:visible !important;padding:0 !important;background:transparent !important;}
+html[data-atlas-view=directions] #maple-atlas-concept #mc-route-home{display:block !important;margin-bottom:14px;}
+html[data-atlas-view=directions] #maple-atlas-concept .mc-routeform{position:static !important;padding:0 !important;box-shadow:none !important;background:transparent !important;}
+html[data-atlas-view=directions] #maple-atlas-concept .mc-routeform .mc-formactions{display:flex !important;}
+html[data-atlas-view=directions] #maple-atlas-concept .mc-formactions .mc-primary{flex:1;}
+html[data-atlas-view=search] #maple-atlas-concept #mc-search-dialog{position:fixed;inset:0;width:100vw;height:100vh;max-width:none;max-height:none;margin:0;border:0;border-radius:0;background:#17181a;}
+html[data-atlas-view=search] #maple-atlas-concept #mc-search-dialog::backdrop{background:#17181a;}
+html[data-atlas-view=search] #maple-atlas-concept #mc-search-dialog [data-close-dialog],html[data-atlas-view=search] #maple-atlas-concept #mc-search-title{display:none !important;}
+html[data-atlas-view] #maple-atlas-concept .mc-mobile-searchbar,html[data-atlas-view] #maple-atlas-concept .mc-mobile-nav,html[data-atlas-view] #maple-atlas-concept .mc-header,html[data-atlas-view] #maple-atlas-concept .mc-bottom,html[data-atlas-view] #maple-atlas-concept .mc-mapfooter{display:none !important;}

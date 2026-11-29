@@ -82,6 +82,7 @@ final class CompanionModel {
     func showInAtlas(_ what: String) {
         guard let tab = OverlayTab(rawValue: what) else { return }
         let opening = !popup.isOpen
+        let resizing = popup.resizes(to: tab)
         if opening {
             guard atlasURL != nil else { NSSound.beep(); return }
             popup.state.tab = tab
@@ -90,12 +91,19 @@ final class CompanionModel {
             popup.show(tab, browser: atlas)
         }
         guard tab != .companion else { return }
-        // The page changes layout as it moves into the card (that closes its dialogs): ask for
-        // the view once that is done.
+        // The page re-lays itself out when the card opens or changes size (that closes its
+        // dialogs): ask for the view once that is done.
         Task { [weak self] in
-            if opening { try? await Task.sleep(for: .milliseconds(450)) }
+            if opening || resizing { try? await Task.sleep(for: .milliseconds(450)) }
             self?.helper?.send(.show(what))
         }
+    }
+
+    /// The page moved to another view by itself (a search result on the map, a quest's way
+    /// there): the card follows, without asking the page again.
+    private func followView(_ what: String) {
+        guard popup.isOpen, let tab = OverlayTab(rawValue: what), tab != popup.state.tab else { return }
+        popup.show(tab, browser: atlas)
     }
 
     /// The app's own window (the companion's controls): this one leaves the game's screen.
@@ -580,6 +588,7 @@ final class CompanionModel {
         popup.gameFrame = { [weak self] in LookController.gameFrame(self?.capture.windowID) }
         popup.onClosed = { [weak self] in self?.atlas.goHome() }
         atlas.onLog = { [weak self] text in self?.log(text) }
+        atlas.onView = { [weak self] what in self?.followView(what) }
         popup.onTab = { [weak self] tab in self?.showInAtlas(tab.rawValue) }
         atlasMenu.gameFrame = { [weak self] in LookController.gameFrame(self?.capture.windowID) }
         look.onMenu = { [weak self] in self?.toggleAtlasMenu() }

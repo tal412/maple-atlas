@@ -87,12 +87,16 @@
     $('#mc-route-slot').append($('#mc-form'));$('#mc-route-dialog').showModal();
   }
   $('#mc-route-dialog').addEventListener('close',()=>$('#mc-route-home').append($('#mc-form')));
+  for(const [id,v] of [['mc-search-dialog','search'],['mc-look-dialog','look']])$('#'+id)?.addEventListener('close',()=>{if(document.documentElement.dataset.atlasView===v)askView('map');});
   // Portal hops from your current map, or null when there is no recorded route.
   function hops(id){if(!get(id))return null;if(String(id)===state.from)return 0;const seen=new Set([state.from]);let frontier=[state.from];for(let d=1;frontier.length&&d<60;d++){const next=[];for(const at of frontier)for(const e of get(at)?.portals||[]){const to=String(e.to);if(seen.has(to)||!maps.has(to))continue;if(to===String(id))return d;seen.add(to);next.push(to);}frontier=next;}return null;}
   // Directions from your current map (or the live companion location) to a map.
   // hunt: {monster, name} when the trip is to hunt a monster there (its spawn points are shown);
   // npc: {name} when it is to talk to an NPC there (marked, and the arrow leads to it).
-  function navigateTo(id,hunt=null,npc=null){const m=get(id);if(!m)return;for(const d of $$('.mc-mobile-dialog'))if(d.open)d.close();state.hunt=hunt?{map:String(id),monster:String(hunt.monster),name:String(hunt.name||'')}:null;state.npc=npc?.name?{map:String(id),name:String(npc.name)}:null;navDismissed=false;state.to=String(id);$('#mc-to').value=m.name;$('#mc-from').value=get(state.from)?.name||'';state.panel='route';plan();setSheet(true);render();camera();
+  // Maple Atlas Companion's card over the game shows one view at a time (data-atlas-view):
+  // going to the map or to a route from another view asks the card to follow.
+  function askView(v){const cur=document.documentElement.dataset.atlasView;if(!cur||cur===v||cur==='map')return;try{webkit.messageHandlers.atlasView.postMessage(v);}catch(_){}}
+  function navigateTo(id,hunt=null,npc=null){const m=get(id);if(!m)return;askView('directions');for(const d of $$('.mc-mobile-dialog'))if(d.open)d.close();state.hunt=hunt?{map:String(id),monster:String(hunt.monster),name:String(hunt.name||'')}:null;state.npc=npc?.name?{map:String(id),name:String(npc.name)}:null;navDismissed=false;state.to=String(id);$('#mc-to').value=m.name;$('#mc-from').value=get(state.from)?.name||'';state.panel='route';plan();setSheet(true);render();camera();
     setTimeout(autoNavigate,350);$('#mc-status').textContent=state.route.length?'Directions to '+m.name+(liveFresh&&state.from===liveLocation?' · From your detected location':' · From '+(get(state.from)?.name||'your start')):'No recorded route to '+m.name+' from '+(get(state.from)?.name||'here');save();}
   const search=MapleSearchUI.create({root,url:DATA.searchCatalog,marketUrl:DATA.marketCatalog,
     onMap:(id,kind)=>{if(['monster','npc','quest'].includes(kind))state.category={monster:'monsters',npc:'npcs',quest:'quests'}[kind];inspect(id);},
@@ -192,7 +196,7 @@
   },onQuests:value=>questPanel.update(value),onLook:value=>lookUI?.received(value),onShow:what=>{
     // The Atlas button on the game (Maple Atlas Companion) opens a view over the game.
     for(const d of root.querySelectorAll('dialog[open]'))d.close();
-    if(what==='search')search.open();else if(what==='quests')$('#mc-mobile-journal').click();else if(what==='directions'){if(mobile.matches)openRoute();else{state.panel='route';setSheet(true);detail();camera();save();$('#mc-to').focus();$('#mc-to').select();}}else if(what==='look')lookUI?.open();else if(what==='map'){state.panel='place';detail();camera();save();}
+    if(what==='search')search.open();else if(what==='quests')$('#mc-mobile-journal').click();else if(what==='directions'){if(mobile.matches&&!document.documentElement.dataset.atlasView)openRoute();else{state.panel='route';setSheet(true);detail();camera();save();if(!state.routeActive){$('#mc-to').focus();$('#mc-to').select();}}}else if(what==='look')lookUI?.open();else if(what==='map'){state.panel='place';detail();camera();save();}
   },onConnection:phase=>{
     questPanel.setConnection(phase);linkPhase=phase;if(phase!=='searching')clearTimeout(searchTimer);
     const wasFresh=liveFresh;if(['stale','searching','reconnecting','failed','disconnected'].includes(phase)&&liveHint){liveHint='';if(state.panel==='route')detail();}
@@ -312,7 +316,7 @@
   mobile.addEventListener('change',()=>{if(!mobile.matches){for(const d of $$('.mc-mobile-dialog'))if(d.open)d.close();$('#mc-route-home').append($('#mc-form'));}detail();camera();});
   function detail(){
     const wasQuests=shownQuestHtml;shownQuestHtml=null;
-    $$('.mc-tabs button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.panel===state.panel)));root.dataset.panel=state.panel;
+    $$('.mc-tabs button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.panel===state.panel)));root.dataset.panel=state.panel;root.dataset.route=String(Boolean(state.routeActive));
     const m=get(state.selected),box=$('#mc-detail');if(!m)return;
     if(mobile.matches&&state.panel==='place'&&!hasInspected){
       box.innerHTML='<div class="mc-eyebrow">Your world</div><h3>Explore Victoria Island</h3><div class="mc-secondary">Choose a town to see quests, NPCs and places.</div>'+DATA.maps.filter(p=>p.town&&anchor(p.id)).map(p=>'<button type="button" class="mc-search-result" data-inspect="'+p.id+'">'+icon('map-pin')+'<span><strong>'+esc(p.name)+'</strong><small>'+p.npcs.length+' NPCs · Explore town</small></span></button>').join('');
@@ -371,7 +375,7 @@
     const history=$('.mc-quest-history');if(history)history.ontoggle=()=>{if(history.isConnected)questHistoryOpen=history.open;};
     $$('[data-quest]').forEach(s=>s.onchange=()=>{state.status[s.dataset.quest]=s.value;if(['completed','skipped'].includes(s.value))expandedQuests.delete(s.dataset.quest);$('#mc-status').textContent='Progress updated · Change the status anytime to undo.';detail();markers();save();});mobileChrome();icons();
   }
-  function inspect(id){if(!get(id))return;hasInspected=true;state.selected=String(id);state.panel='place';state.expanded=false;if(mobile.matches){const a=anchor(id);if(a){state.focus=a.id;state.dx=0;state.dy=0;state.zoom=1;}}setSheet(true);detail();markers();save();}
+  function inspect(id){if(!get(id))return;askView('map');hasInspected=true;state.selected=String(id);state.panel='place';state.expanded=false;if(mobile.matches){const a=anchor(id);if(a){state.focus=a.id;state.dx=0;state.dy=0;state.zoom=1;}}setSheet(true);detail();markers();save();}
   function setStart(m){const picking=state.pick;state.from=String(m.id);$('#mc-from').value=m.name;$('#mc-status').textContent='Starting at '+m.name+' · Set manually';state.pick=false;$('#mc-pickstart').textContent='Pick start on map';if(state.routeActive)plan();render();save();if(mobile.matches){if(picking)openRoute();else notice('Starting at '+m.name);}}
   let questMaps=new Map();
   function markers(){

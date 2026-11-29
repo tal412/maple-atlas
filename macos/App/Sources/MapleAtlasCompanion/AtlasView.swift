@@ -34,6 +34,7 @@ final class AtlasBrowser: NSObject, WKUIDelegate, WKNavigationDelegate, WKScript
         webView.navigationDelegate = self
         // Page errors go to the Diagnostics log (nothing else is read from the page).
         tokenScript.add(self, name: "atlasLog")
+        tokenScript.add(self, name: "atlasView")
     }
 
     private static let errorScript = WKUserScript(source: """
@@ -44,7 +45,8 @@ final class AtlasBrowser: NSObject, WKUIDelegate, WKNavigationDelegate, WKScript
     """, injectionTime: .atDocumentStart, forMainFrameOnly: true)
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        if let text = message.body as? String { onLog("Maple Atlas page: " + text) }
+        guard let text = message.body as? String else { return }
+        if message.name == "atlasView" { onView(text) } else { onLog("Maple Atlas page: " + text) }
     }
 
     /// Opens the helper's address (http://127.0.0.1:PORT/#companion=TOKEN). The token is given
@@ -88,11 +90,27 @@ final class AtlasBrowser: NSObject, WKUIDelegate, WKNavigationDelegate, WKScript
     private(set) var isOverlay = false
     func setOverlay(_ on: Bool) {
         isOverlay = on
-        webView.evaluateJavaScript("document.documentElement.toggleAttribute('data-atlas-overlay',\(on))")
+        if !on { view = nil }
+        apply()
     }
 
+    /// The one view the card shows (map, search, quests, directions, look): the page hides the rest.
+    private var view: String?
+    func setView(_ name: String) {
+        view = ["map", "search", "quests", "directions", "look"].contains(name) ? name : nil
+        apply()
+    }
+
+    private func apply() {
+        let v = view.map { "'\($0)'" } ?? "null"
+        webView.evaluateJavaScript("(()=>{const h=document.documentElement;h.toggleAttribute('data-atlas-overlay',\(isOverlay));const v=\(v);if(v)h.dataset.atlasView=v;else delete h.dataset.atlasView;})()")
+    }
+
+    /// The page asks the card for another view (it went to the map, or to a route).
+    var onView: (String) -> Void = { _ in }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        if isOverlay { setOverlay(true) }
+        if isOverlay { apply() }
     }
 
     func reload() {

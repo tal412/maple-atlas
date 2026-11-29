@@ -191,10 +191,16 @@ final class AtlasCardState {
     var hovered: OverlayTab?
 }
 
-/// Maple Atlas over the game, in the same dark card as the Atlas menu: a header with the live
-/// status and numbered tabs, and under it the page (without the site's own header and footers)
-/// or the companion's settings. The page's web view moves into the card and back to the app's
-/// window when the card closes. It never brings the app's window forward.
+extension OverlayTab {
+    /// The map and Look need room; the rest are a small card with only themselves in it.
+    var isLarge: Bool { self == .map || self == .look }
+}
+
+/// Maple Atlas over the game, in the same dark card as the Atlas menu: numbered tabs, and under
+/// them one view at a time. Quests, Search, Directions and Companion are a small card with only
+/// that view (the page shows nothing else: data-atlas-view); the map and Look get a large one.
+/// The page's web view moves into the card and back to the app's window when the card closes.
+/// It never brings the app's window forward.
 @MainActor
 final class AtlasPopupController {
     var gameFrame: () -> CGRect? = { nil }
@@ -211,8 +217,8 @@ final class AtlasPopupController {
 
     func open(_ browser: AtlasBrowser, model: CompanionModel) {
         if panel == nil {
-            let p = OverlayPanel(size: CGSize(width: 1100, height: 720))
-            p.minSize = CGSize(width: 760, height: 480)
+            let p = OverlayPanel(size: CGSize(width: 540, height: 640))
+            p.minSize = CGSize(width: 420, height: 360)
             p.appearance = NSAppearance(named: .darkAqua)
             let root = NSView()
             root.wantsLayer = true
@@ -254,9 +260,7 @@ final class AtlasPopupController {
             companionSlot = companion
         }
         guard let panel, let webSlot else { return }
-        let area = gameFrame() ?? NSScreen.main?.visibleFrame ?? .zero
-        let size = CGSize(width: max(760, min(1240, area.width * 0.86)), height: max(480, min(880, area.height * 0.88)))
-        panel.setFrame(CGRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2, width: size.width, height: size.height), display: false)
+        panel.setFrame(frame(for: state.tab), display: false)
         browser.move(to: webSlot)
         browser.setOverlay(true)
         panel.orderFrontRegardless()
@@ -268,14 +272,29 @@ final class AtlasPopupController {
         }
     }
 
-    /// Shows a tab: the page for the Atlas ones, the settings for Companion.
+    /// Over the game's middle: small for one list, large for the map and Look.
+    private func frame(for tab: OverlayTab) -> CGRect {
+        let area = gameFrame() ?? NSScreen.main?.visibleFrame ?? .zero
+        let size = tab.isLarge
+            ? CGSize(width: max(760, min(1240, area.width * 0.86)), height: max(480, min(880, area.height * 0.88)))
+            : CGSize(width: 540, height: max(420, min(760, area.height * 0.82)))
+        return CGRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2, width: size.width, height: size.height).integral
+    }
+
+    /// Shows a tab: the page in that view, or the settings for Companion. The card changes size
+    /// when the tab needs another one.
     func show(_ tab: OverlayTab, browser: AtlasBrowser) {
         state.tab = tab
         let companion = tab == .companion
+        if !companion { browser.setView(tab.rawValue) }
         companionSlot?.isHidden = !companion
         webSlot?.isHidden = companion
+        if let panel, panel.frame.size != frame(for: tab).size { panel.setFrame(frame(for: tab), display: true, animate: false) }
         panel?.makeFirstResponder(companion ? companionSlot : browser.webView)
     }
+
+    /// The card's current size class differs from a tab's (the page re-lays itself out).
+    func resizes(to tab: OverlayTab) -> Bool { isOpen && state.tab.isLarge != tab.isLarge }
 
     func close() {
         guard isOpen else { return }
@@ -286,6 +305,7 @@ final class AtlasPopupController {
     }
 }
 
+/// The card's header: the app icon, the numbered tabs (the open one with its name) and ×.
 private struct OverlayHeader: View {
     let model: CompanionModel
     let state: AtlasCardState
@@ -293,44 +313,39 @@ private struct OverlayHeader: View {
     let close: () -> Void
 
     var body: some View {
-        HStack(spacing: 14) {
-            HStack(spacing: 10) {
-                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 28, height: 28)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Maple Atlas").font(.system(size: 15, weight: .semibold))
-                    Text(model.liveStatus).font(.system(size: 12)).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
-                }
-            }
-            .frame(minWidth: 150, alignment: .leading)
-            HStack(spacing: 4) {
+        HStack(spacing: 10) {
+            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 24, height: 24)
+                .help(model.liveStatus)
+            HStack(spacing: 2) {
                 ForEach(Array(OverlayTab.allCases.enumerated()), id: \.element.id) { i, tab in
                     let on = state.tab == tab
                     Button { pick(tab) } label: {
-                        HStack(spacing: 7) {
-                            Text("\(i + 1)").font(.system(size: 11, weight: .bold).monospacedDigit()).foregroundStyle(.white.opacity(0.45))
+                        HStack(spacing: 6) {
+                            Text("\(i + 1)").font(.system(size: 10, weight: .bold).monospacedDigit()).foregroundStyle(.white.opacity(0.4))
                             Image(systemName: tab.symbol).font(.system(size: 13, weight: .medium))
                                 .foregroundStyle(Color(red: 0.94, green: 0.77, blue: 0.10))
-                            Text(tab.title).font(.system(size: 13, weight: on ? .semibold : .medium))
+                            if on { Text(tab.title).font(.system(size: 13, weight: .semibold)) }
                         }
-                        .padding(.horizontal, 10).padding(.vertical, 7)
-                        .background(RoundedRectangle(cornerRadius: 10).fill(on ? Color.white.opacity(0.16) : state.hovered == tab ? Color.white.opacity(0.08) : .clear))
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(on ? Color.white.opacity(0.22) : .clear, lineWidth: 1))
+                        .padding(.horizontal, 9).padding(.vertical, 6)
+                        .background(RoundedRectangle(cornerRadius: 9).fill(on ? Color.white.opacity(0.16) : state.hovered == tab ? Color.white.opacity(0.08) : .clear))
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .onHover { inside in state.hovered = inside ? tab : (state.hovered == tab ? nil : state.hovered) }
-                    .help("\(tab.title) · \(i + 1), or ⌘\(i + 1) while typing")
+                    .help("\(tab.title) · \(i + 1)")
                 }
             }
-            Spacer(minLength: 8)
-            Text("⌃⌥W hides").font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.5))
+            Spacer(minLength: 6)
+            if state.tab.isLarge {
+                Text(model.liveStatus).font(.system(size: 11)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+            }
             Button(action: close) {
-                Image(systemName: "xmark").font(.system(size: 12, weight: .bold)).frame(width: 26, height: 26)
+                Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).frame(width: 24, height: 24)
                     .background(Circle().fill(Color.white.opacity(0.10)))
             }
             .buttonStyle(.plain).help("Back to the game (⌃⌥W)")
         }
-        .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 10)
+        .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 8)
         .foregroundStyle(.white)
     }
 }
