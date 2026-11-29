@@ -13,6 +13,13 @@ final class OverlayState {
     var angle: Double?
     /// When the angle was last worked out from a fresh position.
     var angleAt: Date?
+    /// The card's ×: hides it for this route.
+    var close: () -> Void = {}
+}
+
+/// Takes a click even while the game, not this app, is in front.
+private final class FirstClickHostingView<V: View>: NSHostingView<V> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
 /// The pinned quests drawn in one row on the game window.
@@ -33,6 +40,8 @@ final class OverlayController {
     private var showsCard = false
     private var timer: Timer?
     private var windowID: CGWindowID?
+    /// The card's × was pressed.
+    var onClose: () -> Void = {}
     /// Told when the card is shown or hidden for a new reason (for Diagnostics).
     var onReason: ((String) -> Void)?
     private var reason = ""
@@ -66,7 +75,7 @@ final class OverlayController {
         pinsPanel?.orderOut(nil)
     }
 
-    private static func makePanel<V: View>(_ view: V, size: CGSize) -> NSPanel {
+    private static func makePanel<V: View>(_ view: V, size: CGSize, clickable: Bool = false) -> NSPanel {
         let p = NSPanel(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel],
                         backing: .buffered, defer: false)
         p.isOpaque = false
@@ -75,17 +84,19 @@ final class OverlayController {
         // Above a game in full screen (its own Space): the overlay level, allowed in every
         // Space including full-screen ones, and brought forward again when the Space changes.
         p.level = .screenSaver
-        p.ignoresMouseEvents = true
+        // Clicks go through to the game, except on the route card (its × button).
+        p.ignoresMouseEvents = !clickable
         p.hidesOnDeactivate = false
         p.isReleasedWhenClosed = false
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        p.contentView = NSHostingView(rootView: view)
+        p.contentView = FirstClickHostingView(rootView: view)
         return p
     }
 
     private func show() {
         if panel == nil {
-            panel = Self.makePanel(OverlayCard(state: state), size: Self.size)
+            state.close = { [weak self] in self?.onClose() }
+            panel = Self.makePanel(OverlayCard(state: state), size: Self.size, clickable: true)
             pinsPanel = Self.makePanel(PinsRow(state: pinsState), size: CGSize(width: 600, height: Self.pinsHeight))
             NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.place(forceFront: true) }
@@ -172,6 +183,17 @@ private struct OverlayCard: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 16)
+        .padding(.trailing, 22)
+        .overlay(alignment: .topTrailing) {
+            Button(action: state.close) {
+                Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.white.opacity(0.85))
+                    .frame(width: 24, height: 24).background(Circle().fill(Color.white.opacity(0.14)))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .help("Close the route card")
+            .padding(10)
+        }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 18).fill(Color.black.opacity(0.74)))
         .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.white.opacity(0.18), lineWidth: 1))

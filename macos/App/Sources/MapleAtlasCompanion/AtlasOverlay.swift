@@ -232,7 +232,13 @@ final class AtlasPopupController {
             web.wantsLayer = true
             web.layer?.cornerRadius = 14
             web.layer?.masksToBounds = true
-            let companion = NSHostingView(rootView: ContentView(model: model).scrollContentBackground(.hidden).frame(maxWidth: 640).frame(maxWidth: .infinity))
+            // The settings sit in a plain view: a hidden SwiftUI view still takes the mouse (the
+            // page's clicks lost their release to it), a hidden plain view does not.
+            let settings = NSHostingView(rootView: ContentView(model: model).scrollContentBackground(.hidden).frame(maxWidth: 640).frame(maxWidth: .infinity))
+            settings.frame = .zero
+            settings.autoresizingMask = [.width, .height]
+            let companion = NSView()
+            companion.addSubview(settings)
             companion.wantsLayer = true
             companion.layer?.cornerRadius = 14
             companion.layer?.masksToBounds = true

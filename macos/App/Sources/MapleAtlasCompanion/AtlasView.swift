@@ -2,6 +2,12 @@ import AppKit
 import SwiftUI
 import WebKit
 
+/// Over the game the app is never the active one (the card is a non-activating panel), so every
+/// click on the page is a window's "first click": the page must take it, not swallow it.
+final class OverlayWebView: WKWebView {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 /// Maple Atlas itself in the app's window: the site, served through the helper on this Mac's
 /// own loopback address (macos/link/local.go) and linked to the game here the way a paired
 /// phone is, so the map, quests, Look and prices all work with no phone near.
@@ -25,7 +31,7 @@ final class AtlasBrowser: NSObject, WKUIDelegate, WKNavigationDelegate, WKScript
         configuration.websiteDataStore = .default()
         tokenScript = WKUserContentController()
         configuration.userContentController = tokenScript
-        webView = WKWebView(frame: .zero, configuration: configuration)
+        webView = OverlayWebView(frame: .zero, configuration: configuration)
         webView.isInspectable = true
         webView.allowsBackForwardNavigationGestures = false
         webView.allowsMagnification = true

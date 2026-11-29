@@ -169,12 +169,26 @@ final class CompanionModel {
     @ObservationIgnored private lazy var overlay: OverlayController = {
         let o = OverlayController()
         o.onReason = { [weak self] reason in self?.log("Overlay: \(reason)") }
+        o.onClose = { [weak self] in self?.closeRouteCard() }
         return o
     }()
 
+    /// The route the card was closed for (its ×): it stays closed until another route starts.
+    @ObservationIgnored private var closedRoute: String?
+    private func routeKey(_ n: NavInfo) -> String { n.dest + "|" + String(n.steps) }
+    func closeRouteCard() {
+        guard let nav else { return }
+        closedRoute = routeKey(nav)
+        log("Route card closed (it comes back with the next route)")
+        refreshOverlay()
+    }
+
     private func refreshOverlay() {
-        let why = !showOverlay ? "off in Settings" : !isTracking ? "hidden · not tracking" : !isLinked ? "hidden · no phone or Maple Atlas window" : nav == nil ? "hidden · no route" : nil
-        overlay.update(nav: isLinked ? nav : nil, pins: isLinked ? pins : [], position: lastPosition, onMap: lastConfirmed?.id,
+        if let nav, let closedRoute, routeKey(nav) != closedRoute { self.closedRoute = nil }
+        if nav == nil { closedRoute = nil }
+        let shown = closedRoute == nil ? nav : nil
+        let why = !showOverlay ? "off in Settings" : !isTracking ? "hidden · not tracking" : !isLinked ? "hidden · no phone or Maple Atlas window" : nav == nil ? "hidden · no route" : shown == nil ? "hidden · closed for this route" : nil
+        overlay.update(nav: isLinked ? shown : nil, pins: isLinked ? pins : [], position: lastPosition, onMap: lastConfirmed?.id,
                        windowID: capture.windowID, enabled: showOverlay && isTracking, why: why)
     }
     /// What the game's Quest Helper panel showed at the last read.
