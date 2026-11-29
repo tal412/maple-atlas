@@ -99,8 +99,31 @@ func runOverlayDemo() int {
 		"overlayWindow": hwnd != 0, "visible": vis != 0, "centred": centred, "gameInFront": front == game,
 		"pinsVisible": pinsVisible != 0, "pinsAboveCard": pinsAbove, "pins": []int32{pr.Left, pr.Top, pr.Right, pr.Bottom}, "iconsLoaded": loaded,
 		"game": []int32{gr.Left, gr.Top, gr.Right, gr.Bottom}, "card": []int32{or.Left, or.Top, or.Right, or.Bottom}, "screenshot": shot})
+	// The × sits in the card's top-right corner; a click hides the card for this route, and
+	// the next route shows it again.
+	overlay.mu.Lock()
+	closer := overlay.closeHwnd
+	overlay.mu.Unlock()
+	var cr winRect
+	closeVisible, _, _ := pIsWindowVisible.Call(closer)
+	if closer != 0 {
+		pGetWindowRect.Call(closer, uintptr(unsafe.Pointer(&cr)))
+	}
+	closeCorner := closeVisible != 0 && cr.Right <= or.Right && cr.Right > or.Right-60 && cr.Top >= or.Top && cr.Top < or.Top+40
+	if closer != 0 {
+		pSendMessageW.Call(closer, wmLButtonDown, 1, 0)
+	}
+	time.Sleep(800 * time.Millisecond)
+	afterClose, _, _ := pIsWindowVisible.Call(hwnd)
+	overlayNav(map[string]any{"event": "nav", "active": true, "map": "10001000", "name": "Henesys", "dest": "Ellinia", "step": 1, "steps": 5, "live": true,
+		"hint": "Head right", "target": map[string]any{"kind": "portal", "label": "Take the right-hand portal.", "x": 6587, "y": 1050}})
+	time.Sleep(800 * time.Millisecond)
+	backForNext, _, _ := pIsWindowVisible.Call(hwnd)
+	closeOK := closeCorner && afterClose == 0 && backForNext != 0
+	check, _ := json.Marshal(map[string]any{"closeButton": closeVisible != 0, "closeInCorner": closeCorner, "hiddenAfterClose": afterClose == 0, "backForNextRoute": backForNext != 0, "close": []int32{cr.Left, cr.Top, cr.Right, cr.Bottom}})
 	os.Stdout.Write(append(report, '\n'))
-	if hwnd != 0 && vis != 0 && centred && pinsAbove && menuOK {
+	os.Stdout.Write(append(check, '\n'))
+	if hwnd != 0 && vis != 0 && centred && pinsAbove && menuOK && closeOK {
 		return 0
 	}
 	return 1

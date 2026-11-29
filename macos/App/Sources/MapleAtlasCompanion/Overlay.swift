@@ -48,7 +48,7 @@ final class OverlayController {
     private func report(_ text: String) { if text != reason { reason = text; onReason?(text) } }
     private static let size = CGSize(width: 460, height: 96)
 
-    func update(nav: NavInfo?, pins: [PinnedQuest] = [], position: EngineReading.Position?, onMap: String?, windowID: CGWindowID?, enabled: Bool, why: String? = nil) {
+    func update(nav: NavInfo?, waiting: String = "", pins: [PinnedQuest] = [], position: EngineReading.Position?, onMap: String?, windowID: CGWindowID?, enabled: Bool, why: String? = nil) {
         pinsState.quests = enabled ? pins : []
         guard enabled, nav != nil || !pins.isEmpty else { hide(); report(why ?? "hidden"); return }
         self.windowID = windowID
@@ -56,7 +56,8 @@ final class OverlayController {
         guard let nav else { show(); return }
         state.kind = nav.target.kind
         state.label = nav.target.label
-        state.hint = nav.hint.isEmpty ? (nav.live ? "" : "Waiting for your position on the minimap") : nav.hint
+        // Not placed: say why when it is on screen (the minimap's name hidden), else that it waits.
+        state.hint = !nav.live && !waiting.isEmpty ? waiting : nav.hint.isEmpty ? (nav.live ? "" : "Waiting for your position on the minimap") : nav.hint
         state.step = "Step \(nav.step) of \(nav.steps)" + (nav.dest.isEmpty ? "" : " · to \(nav.dest)")
         if let p = position, onMap == nav.map, let tx = nav.target.x, let ty = nav.target.y {
             state.angle = atan2(ty - p.y, tx - p.x)

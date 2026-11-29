@@ -58,6 +58,9 @@ var (
 	pSetBkMode        = gdi32.NewProc("SetBkMode")
 	pSetTextColor     = gdi32.NewProc("SetTextColor")
 	pGetStockObject   = gdi32.NewProc("GetStockObject")
+	pSendMessageW     = user32.NewProc("SendMessageW")
+	pMoveToEx         = gdi32.NewProc("MoveToEx")
+	pLineTo           = gdi32.NewProc("LineTo")
 )
 
 const (
@@ -83,6 +86,8 @@ const (
 	dtCenter        = 0x0001
 	dtVCenter       = 0x0004
 	nullPen         = 8
+	wmMouseActivate = 0x0021
+	maNoActivate    = 3
 	keyColor        = 0x00FF00FF // magenta: the see-through corners
 )
 
@@ -148,6 +153,10 @@ type overlayState struct {
 	started  bool
 	pins     []pinQuest // quests pinned on the phone (overlay_pins_windows.go)
 	pinsHwnd uintptr
+	// The card's × (a small window of its own: the card lets clicks through to the game).
+	closeHwnd uintptr
+	route     string // this route (destination and steps)
+	closed    string // the route the card was closed for; it shows again with the next one
 }
 
 var overlay = &overlayState{on: true}
@@ -171,6 +180,7 @@ func overlayNav(v map[string]any) {
 	defer o.mu.Unlock()
 	o.navOn, _ = v["active"].(bool)
 	if !o.navOn {
+		o.closed = ""
 		return
 	}
 	o.navMap, _ = v["map"].(string)
@@ -184,6 +194,10 @@ func overlayNav(v map[string]any) {
 	steps, _ := v["steps"].(int)
 	dest, _ := v["dest"].(string)
 	o.step = "Step " + itoa(step) + " of " + itoa(steps)
+	o.route = dest + "|" + itoa(steps)
+	if o.closed != "" && o.closed != o.route {
+		o.closed = ""
+	}
 	if dest != "" {
 		o.step += " · to " + dest
 	}
@@ -268,9 +282,16 @@ func (o *overlayState) run() {
 	if pins != 0 {
 		pSetLayeredWindowAttributes.Call(pins, keyColor, 235, lwaColorKey|lwaAlpha)
 	}
+	closer, _, _ := pCreateWindowExW.Call(wsExLayered|wsExTopmost|wsExToolWindow|wsExNoActivate,
+		uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(utf16("Maple Atlas close route card"))), wsPopup,
+		0, 0, 28, 28, 0, 0, 0, 0)
+	if closer != 0 {
+		pSetLayeredWindowAttributes.Call(closer, keyColor, 235, lwaColorKey|lwaAlpha)
+	}
 	o.mu.Lock()
 	o.hwnd = hwnd
 	o.pinsHwnd = pins
+	o.closeHwnd = closer
 	o.mu.Unlock()
 	pSetTimer.Call(hwnd, 1, 250, 0)
 	if overlayReady != nil {
@@ -299,11 +320,24 @@ func (o *overlayState) proc(hwnd, msg, wparam, lparam uintptr) uintptr {
 		return 0
 	case wmEraseBkgnd:
 		return 1
+	case wmMouseActivate:
+		return maNoActivate // a click on the × never takes the keyboard from the game
+	case wmLButtonDown:
+		o.mu.Lock()
+		isClose := hwnd == o.closeHwnd && hwnd != 0
+		o.mu.Unlock()
+		if isClose {
+			o.closeCard()
+			return 0
+		}
 	case wmPaint:
 		o.mu.Lock()
 		isPins := hwnd == o.pinsHwnd && hwnd != 0
+		isClose := hwnd == o.closeHwnd && hwnd != 0
 		o.mu.Unlock()
-		if isPins {
+		if isClose {
+			o.paintClose(hwnd)
+		} else if isPins {
 			o.paintPins(hwnd)
 		} else {
 			o.paint(hwnd)
@@ -365,9 +399,10 @@ func (o *overlayState) tick(hwnd uintptr) {
 	if visible {
 		front, _, _ := pGetForegroundWindow.Call()
 		iconic, _, _ := pIsIconic.Call(game)
-		visible = iconic == 0 && (front == game || front == hwnd || front == o.pinsHwnd)
+		visible = iconic == 0 && (front == game || front == hwnd || front == o.pinsHwnd || front == o.closeHwnd)
 	}
-	want := visible && o.navOn
+	want := visible && o.navOn && o.closed != o.route
+	closer := o.closeHwnd
 	o.mu.Unlock()
 	var gr winRect
 	if game != 0 {
@@ -377,6 +412,9 @@ func (o *overlayState) tick(hwnd uintptr) {
 	if !want {
 		if o.shown {
 			pShowWindow.Call(hwnd, swHide)
+			if closer != 0 {
+				pShowWindow.Call(closer, swHide)
+			}
 			o.shown = false
 		}
 		return
@@ -393,8 +431,56 @@ func (o *overlayState) tick(hwnd uintptr) {
 	}
 	x, y := r.Left+(r.Right-r.Left-w)/2, r.Top+int32(48*scale)+below
 	pSetWindowPos.Call(hwnd, ^uintptr(0), uintptr(x), uintptr(y), uintptr(w), uintptr(h), swpNoActivate|swpShowWindow)
+	if closer != 0 {
+		// In the card's top-right corner, above it.
+		cs, inset := int32(26*scale), int32(10*scale)
+		pSetWindowPos.Call(closer, ^uintptr(0), uintptr(x+w-inset-cs), uintptr(y+inset), uintptr(cs), uintptr(cs), swpNoActivate|swpShowWindow)
+		pInvalidateRect.Call(closer, 0, 0)
+	}
 	o.shown = true
 	pInvalidateRect.Call(hwnd, 0, 0)
+}
+
+// closeCard hides the card for this route; the next route shows it again.
+func (o *overlayState) closeCard() {
+	o.mu.Lock()
+	o.closed = o.route
+	hwnd := o.hwnd
+	o.mu.Unlock()
+	gameLog("route card closed (it comes back with the next route)")
+	if hwnd != 0 {
+		o.tick(hwnd)
+	}
+}
+
+// paintClose draws the × button: a soft circle with a cross, see-through around it.
+func (o *overlayState) paintClose(hwnd uintptr) {
+	var ps paintStruct
+	hdc, _, _ := pBeginPaint.Call(hwnd, uintptr(unsafe.Pointer(&ps)))
+	defer pEndPaint.Call(hwnd, uintptr(unsafe.Pointer(&ps)))
+	var r winRect
+	pGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&r)))
+	w, h := r.Right-r.Left, r.Bottom-r.Top
+	key, _, _ := pCreateSolidBrush.Call(keyColor)
+	full := winRect{0, 0, w, h}
+	pFillRect.Call(hdc, uintptr(unsafe.Pointer(&full)), key)
+	pDeleteObject.Call(key)
+	disc, _, _ := pCreateSolidBrush.Call(rgb(58, 61, 68))
+	none, _, _ := pGetStockObject.Call(nullPen)
+	oldB, _, _ := pSelectObject.Call(hdc, disc)
+	oldP, _, _ := pSelectObject.Call(hdc, none)
+	pEllipse.Call(hdc, 0, 0, uintptr(w), uintptr(h))
+	pen, _, _ := pCreatePen.Call(0, uintptr(max(2, w/12)), rgb(235, 236, 238))
+	pSelectObject.Call(hdc, pen)
+	m := w * 34 / 100
+	pMoveToEx.Call(hdc, uintptr(m), uintptr(m), 0)
+	pLineTo.Call(hdc, uintptr(w-m), uintptr(h-m))
+	pMoveToEx.Call(hdc, uintptr(w-m), uintptr(m), 0)
+	pLineTo.Call(hdc, uintptr(m), uintptr(h-m))
+	pSelectObject.Call(hdc, oldB)
+	pSelectObject.Call(hdc, oldP)
+	pDeleteObject.Call(disc)
+	pDeleteObject.Call(pen)
 }
 
 func dpiScale(h uintptr) float64 {

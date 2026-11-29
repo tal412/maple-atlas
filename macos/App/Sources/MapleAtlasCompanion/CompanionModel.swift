@@ -132,7 +132,7 @@ final class CompanionModel {
     var isLinked: Bool { isPhoneConnected || isAtlasOpen }
     /// One line for the window's toolbar.
     var liveStatus: String {
-        if isTracking, let map = lastConfirmed { return "Live · " + map.name }
+        if isTracking, let map = lastConfirmed { return (Date.now.timeIntervalSince(map.at) < 15 ? "Live · " : "Last seen · ") + map.name }
         if isTracking { return "Finding your map…" }
         return gameWindowLabel == nil ? "Choose the game window" : "Not tracking"
     }
@@ -188,7 +188,7 @@ final class CompanionModel {
         if nav == nil { closedRoute = nil }
         let shown = closedRoute == nil ? nav : nil
         let why = !showOverlay ? "off in Settings" : !isTracking ? "hidden · not tracking" : !isLinked ? "hidden · no phone or Maple Atlas window" : nav == nil ? "hidden · no route" : shown == nil ? "hidden · closed for this route" : nil
-        overlay.update(nav: isLinked ? shown : nil, pins: isLinked ? pins : [], position: lastPosition, onMap: lastConfirmed?.id,
+        overlay.update(nav: isLinked ? shown : nil, waiting: waitHint, pins: isLinked ? pins : [], position: lastPosition, onMap: lastConfirmed?.id,
                        windowID: capture.windowID, enabled: showOverlay && isTracking, why: why)
     }
     /// What the game's Quest Helper panel showed at the last read.
@@ -1078,8 +1078,18 @@ final class CompanionModel {
         log(line)
     }
 
+    /// What the route card says while your dot is not found, when the reason is on screen: the
+    /// minimap shows no map name (it is shrunk to "mini map"), or only part of it shows.
+    @ObservationIgnored private var waitHint = ""
+
     private func apply(_ reading: EngineReading) {
         logMapReading(reading)
+        let stale = lastConfirmed.map { Date.now.timeIntervalSince($0.at) > 6 } ?? false
+        let note = reading.positionNote ?? ""
+        let hint = reading.phase != "confirmed" && stale ? "Can't see the map name · press + on the minimap"
+            : reading.phase == "confirmed" && reading.position == nil && (note.hasPrefix("no-minimap") || note.hasPrefix("collapsed")) ? "Can't see the whole minimap · press + on it"
+            : ""
+        if hint != waitHint { waitHint = hint; refreshOverlay() }
         if reading.phase == "confirmed", let id = reading.id, fittedForMap != nil, id != fittedForMap { unfitMinimapBox("new map") }
         if reading.phase != "confirmed", reading.phase != "candidate", Date.now.timeIntervalSince(noMatchSince) > 3 { unfitMinimapBox("map name not read") }
         if reading.phase == "confirmed", let id = reading.id {
