@@ -16,7 +16,7 @@ step() { printf '\033[1m==>\033[0m %s\n' "$*"; }
 step "Building Swift app"
 # Universal (Apple silicon and Intel) unless ARCHS says otherwise.
 ARCHS="${ARCHS:-arm64 x86_64}"
-VERSION="${VERSION:-0.4.8}"
+VERSION="${VERSION:-0.4.9}"
 SWIFT_ARCHS=(); for a in $ARCHS; do SWIFT_ARCHS+=(--arch "$a"); done
 (cd "$MACOS_DIR/App" && swift build -c release "${SWIFT_ARCHS[@]}")
 BIN_DIR="$(cd "$MACOS_DIR/App" && swift build -c release "${SWIFT_ARCHS[@]}" --show-bin-path)"
@@ -55,6 +55,9 @@ done
 cp "$REPO/src/icons/icon-512.png" "$ICONSET/icon_512x512@2x.png"
 iconutil -c icns "$ICONSET" -o "$CONTENTS/Resources/AppIcon.icns"
 rm -rf "$ICONSET"
+
+step "Building the game tables for Ask"
+python3 "$REPO/scripts/build-kb.py" "$CONTENTS/Resources/kb" --offline
 
 step "Copying engine assets"
 copy() { # copy <source relative to repo> <destination relative to engine dir>

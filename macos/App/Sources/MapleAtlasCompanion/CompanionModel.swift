@@ -90,7 +90,7 @@ final class CompanionModel {
         } else {
             popup.show(tab, browser: atlas)
         }
-        guard tab != .companion else { return }
+        guard !tab.isNative else { return }
         // The page re-lays itself out when the card opens or changes size (that closes its
         // dialogs): ask for the view once that is done.
         Task { [weak self] in
@@ -122,6 +122,7 @@ final class CompanionModel {
             AtlasMenuEntry(symbol: "scroll", title: "Your quests") { [weak self] in self?.showInAtlas("quests") },
             AtlasMenuEntry(symbol: "point.topleft.down.to.point.bottomright.curvepath", title: "Directions") { [weak self] in self?.showInAtlas("directions") },
             AtlasMenuEntry(symbol: "photo", title: "Look: picture and list") { [weak self] in self?.showInAtlas("look") },
+            AtlasMenuEntry(symbol: "sparkles", title: "Ask Claude", detail: "About the game, with what's on screen") { [weak self] in self?.showInAtlas("ask") },
             AtlasMenuEntry(symbol: "dot.radiowaves.left.and.right", title: "Look around me", detail: "A card with what is on screen", shortcut: "⌃⌥A") { [weak self] in self?.look.lookAll() },
             AtlasMenuEntry(symbol: "viewfinder", title: "Mark a box to look at", detail: "Drag over something on the game") { [weak self] in self?.look.beginMark() },
             AtlasMenuEntry(symbol: "signpost.right", title: "Navigation and pins on the game", on: showOverlay) { [weak self] in self?.showOverlay.toggle() },
@@ -193,6 +194,100 @@ final class CompanionModel {
     }
     /// What the game's Quest Helper panel showed at the last read.
     private(set) var questSummary = "Not read yet"
+    /// The Quest Helper panel's text at the last read, for Ask.
+    @ObservationIgnored private var questText = ""
+
+    // MARK: Ask (Claude)
+    /// Claude through the player's own Claude Code and sign-in (ClaudeChat.swift).
+    @ObservationIgnored let claude = ClaudeChat()
+    @ObservationIgnored private var pricesTask: Task<Void, Never>?
+
+    /// The game tables Claude reads: the copy bundled with the app, in the app's own folder (so
+    /// today's prices can be added), refreshed when the app starts and every 6 hours.
+    private func startAsk() {
+        let fm = FileManager.default
+        let folder = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Maple Atlas Companion/kb", isDirectory: true)
+        if let bundled = Bundle.main.url(forResource: "kb", withExtension: nil) {
+            try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            for name in (try? fm.contentsOfDirectory(atPath: bundled.path)) ?? [] {
+                let to = folder.appendingPathComponent(name)
+                try? fm.removeItem(at: to)
+                try? fm.copyItem(at: bundled.appendingPathComponent(name), to: to)
+            }
+            claude.knowledge = folder
+        } else {
+            log("Ask: the game tables are missing from the app")
+        }
+        claude.log = { [weak self] text in self?.log(text) }
+        claude.liveContext = { [weak self] in self?.askContext() ?? "" }
+        claude.picture = { [weak self] in await self?.askPicture() }
+        pricesTask?.cancel()
+        pricesTask = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.refreshPrices(into: folder)
+                try? await Task.sleep(for: .seconds(6 * 3600))
+            }
+        }
+    }
+
+    /// prices.tsv from the market snapshot the site publishes (recorded Free Market sales).
+    private func refreshPrices(into folder: URL) async {
+        guard let url = URL(string: site.url + "data/market.json") else { return }
+        do {
+            let (data, response) = try await URLSession.shared.data(from: url)
+            guard (response as? HTTPURLResponse)?.statusCode == 200,
+                  let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let items = json["items"] as? [[String: Any]], items.count > 100 else { throw URLError(.badServerResponse) }
+            let date = (json["updatedAt"] as? String).map { String($0.prefix(16)).replacingOccurrences(of: "T", with: " ") } ?? "?"
+            func cell(_ v: Any?) -> String {
+                if let n = v as? NSNumber { return n.stringValue }
+                return (v as? String ?? "").replacingOccurrences(of: "\t", with: " ")
+            }
+            var text = "# Free Market sales recorded by maplestory-classic.com, as of \(date) UTC\n"
+            text += "item\tmedian sale\ttypical low\ttypical high\tasking median\tsales\tunit\tcategory\n"
+            for i in items {
+                text += [i["name"], i["median"], i["typicalLow"], i["typicalHigh"], i["askingMedian"], i["sales"], i["unit"], i["category"]].map(cell).joined(separator: "\t") + "\n"
+            }
+            try text.write(to: folder.appendingPathComponent("prices.tsv"), atomically: true, encoding: .utf8)
+            log("Ask: prices as of \(date) UTC (\(items.count) items)")
+        } catch {
+            log("Ask: prices not refreshed · \(error.localizedDescription)")
+        }
+    }
+
+    /// What the app knows right now, in plain lines, for each question.
+    private func askContext() -> String {
+        var lines: [String] = []
+        if let map = lastConfirmed {
+            let ago = Int(Date.now.timeIntervalSince(map.at))
+            lines.append("Current map: \(map.name) (id \(map.id))" + (ago > 15 ? ", last read \(ago / 60) min ago" : ""))
+        } else {
+            lines.append(gameWindowLabel == nil ? "The game window is not being read." : "The current map is not known yet.")
+        }
+        if let p = lastPosition { lines.append("Position on the map: x \(Int(p.x)), y \(Int(p.y))") }
+        if let nav {
+            lines.append("Route: to \(nav.dest.isEmpty ? "?" : nav.dest), step \(nav.step) of \(nav.steps): \(nav.target.label)")
+        }
+        if !questText.isEmpty { lines.append("Quest Helper panel in the game:\n" + questText) }
+        let quests = pins.filter { $0.kind != "ores" }
+        if !quests.isEmpty {
+            lines.append("Pinned quests: " + quests.map { q in q.title + " (" + q.objectives.map { "\($0.name) \($0.have ?? 0)/\($0.need ?? 0)" }.joined(separator: ", ") + ")" }.joined(separator: "; "))
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    /// A JPEG of the game window (longest side 1568 px), kept in memory only.
+    private func askPicture() async -> Data? {
+        let capture = self.capture
+        return try? await Task.detached { () -> Data? in
+            let image = try capture.wholeWindowCGImage(maxSide: 1568)
+            let data = NSMutableData()
+            guard let dest = CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil) else { return nil }
+            CGImageDestinationAddImage(dest, image, [kCGImageDestinationLossyCompressionQuality: 0.82] as CFDictionary)
+            return CGImageDestinationFinalize(dest) ? data as Data : nil
+        }.value
+    }
 
     // MARK: Diagnostics
     private(set) var logLines: [String] = []
@@ -296,6 +391,7 @@ final class CompanionModel {
 
     func start() {
         startLook()
+        startAsk()
         updater.start()
         launchHelper()
         startPreviewLoop()
@@ -1000,6 +1096,7 @@ final class CompanionModel {
                 log("Quest Helper: \(summary)" + (reading.text.map { " · " + $0.replacingOccurrences(of: "\n", with: " | ") } ?? ""))
             }
             questSummary = summary
+            questText = reading.visible ? (reading.text ?? questText) : ""
             let due = questsSentAt.map { Date.now.timeIntervalSince($0) >= 15 } ?? true
             if isLinked, reading.changed || due {
                 helper?.send(.quests(visible: reading.visible, quests: reading.quests, observedAt: .now))

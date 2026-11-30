@@ -161,7 +161,7 @@ private struct AtlasMenuCard: View {
 
 /// The overlay's tabs. Each is one number key (or ⌘ and the number while typing).
 enum OverlayTab: String, CaseIterable, Identifiable {
-    case map, search, quests, directions, look, companion
+    case map, search, quests, directions, look, ask, companion
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -170,6 +170,7 @@ enum OverlayTab: String, CaseIterable, Identifiable {
         case .quests: "Quests"
         case .directions: "Directions"
         case .look: "Look"
+        case .ask: "Ask"
         case .companion: "Companion"
         }
     }
@@ -180,6 +181,7 @@ enum OverlayTab: String, CaseIterable, Identifiable {
         case .quests: "scroll"
         case .directions: "point.topleft.down.to.point.bottomright.curvepath"
         case .look: "photo"
+        case .ask: "sparkles"
         case .companion: "gearshape"
         }
     }
@@ -194,6 +196,8 @@ final class AtlasCardState {
 extension OverlayTab {
     /// The map and Look need room; the rest are a small card with only themselves in it.
     var isLarge: Bool { self == .map || self == .look }
+    /// Drawn by the app itself (not the page): Ask and the companion's settings.
+    var isNative: Bool { self == .ask || self == .companion }
 }
 
 /// Maple Atlas over the game, in the same dark card as the Atlas menu: numbered tabs, and under
@@ -211,6 +215,7 @@ final class AtlasPopupController {
     private var panel: OverlayPanel?
     private var webSlot: NSView?
     private var companionSlot: NSView?
+    private var askSlot: NSView?
     private var observer: NSObjectProtocol?
 
     var isOpen: Bool { panel?.isVisible == true }
@@ -243,12 +248,18 @@ final class AtlasPopupController {
             companion.layer?.cornerRadius = 14
             companion.layer?.masksToBounds = true
             companion.isHidden = true
-            for v in [header, web, companion] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(v) }
+            let chat = NSHostingView(rootView: AskView(chat: model.claude))
+            chat.frame = .zero
+            chat.autoresizingMask = [.width, .height]
+            let ask = NSView()
+            ask.addSubview(chat)
+            ask.isHidden = true
+            for v in [header, web, companion, ask] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(v) }
             NSLayoutConstraint.activate([
                 header.topAnchor.constraint(equalTo: root.topAnchor), header.leadingAnchor.constraint(equalTo: root.leadingAnchor),
                 header.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             ])
-            for v in [web, companion] as [NSView] {
+            for v in [web, companion, ask] as [NSView] {
                 NSLayoutConstraint.activate([
                     v.topAnchor.constraint(equalTo: header.bottomAnchor), v.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 10),
                     v.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10), v.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -10),
@@ -264,6 +275,7 @@ final class AtlasPopupController {
             panel = p
             webSlot = web
             companionSlot = companion
+            askSlot = ask
         }
         guard let panel, let webSlot else { return }
         panel.setFrame(frame(for: state.tab), display: false)
@@ -291,12 +303,12 @@ final class AtlasPopupController {
     /// when the tab needs another one.
     func show(_ tab: OverlayTab, browser: AtlasBrowser) {
         state.tab = tab
-        let companion = tab == .companion
-        if !companion { browser.setView(tab.rawValue) }
-        companionSlot?.isHidden = !companion
-        webSlot?.isHidden = companion
+        if !tab.isNative { browser.setView(tab.rawValue) }
+        companionSlot?.isHidden = tab != .companion
+        askSlot?.isHidden = tab != .ask
+        webSlot?.isHidden = tab.isNative
         if let panel, panel.frame.size != frame(for: tab).size { panel.setFrame(frame(for: tab), display: true, animate: false) }
-        panel?.makeFirstResponder(companion ? companionSlot : browser.webView)
+        panel?.makeFirstResponder(tab == .companion ? companionSlot : tab == .ask ? askSlot : browser.webView)
     }
 
     /// The card's current size class differs from a tab's (the page re-lays itself out).
