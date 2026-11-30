@@ -233,6 +233,8 @@ final class ClaudeChat {
             guard let self else { return }
             let jpeg = wantsPicture ? await self.picture() : nil
             let prompt = self.prompt(question: question, earlier: Array(earlier), picture: jpeg != nil)
+            let first = self.liveContext().split(separator: "\n").first.map(String.init) ?? "no game details"
+            self.log("Claude: asked · picture \(jpeg != nil ? "sent" : wantsPicture ? "not available (no game frame)" : "off") · \(first)")
             await self.stream(exe: exe, prompt: prompt, jpeg: jpeg, answer: answerID)
             self.busy = false
         }

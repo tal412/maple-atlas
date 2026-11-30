@@ -166,6 +166,9 @@ struct AskView: View {
             HStack(spacing: 10) {
                 Toggle(isOn: $chat.includePicture) { Text("Send a picture of the game").font(.system(size: 11)) }
                     .toggleStyle(.checkbox)
+                // What Claude gets with the next question, so it is never a guess.
+                Text("Claude sees: " + model.liveStatus).font(.system(size: 11)).lineLimit(1).foregroundStyle(.white.opacity(0.5))
+                    .help("The map and the picture that go with your question")
                 Spacer()
                 if !chat.messages.isEmpty {
                     Button("New chat") { chat.clear() }.buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
