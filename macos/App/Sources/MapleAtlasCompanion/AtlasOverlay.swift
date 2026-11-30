@@ -248,7 +248,7 @@ final class AtlasPopupController {
             companion.layer?.cornerRadius = 14
             companion.layer?.masksToBounds = true
             companion.isHidden = true
-            let chat = NSHostingView(rootView: AskView(chat: model.claude))
+            let chat = NSHostingView(rootView: AskView(chat: model.claude, model: model))
             chat.frame = .zero
             chat.autoresizingMask = [.width, .height]
             let ask = NSView()

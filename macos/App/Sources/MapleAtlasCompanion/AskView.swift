@@ -4,6 +4,7 @@ import SwiftUI
 /// Above it, only what is needed to get going: install Claude Code, sign in, or who is signed in.
 struct AskView: View {
     @Bindable var chat: ClaudeChat
+    let model: CompanionModel
     @State private var draft = ""
     @FocusState private var typing: Bool
 
@@ -13,6 +14,7 @@ struct AskView: View {
         VStack(spacing: 0) {
             switch chat.status {
             case .ready:
+                if model.gameWindowLabel == nil { blind }
                 conversation
                 composer
             default:
@@ -72,6 +74,27 @@ struct AskView: View {
                 .background(Capsule().fill(gold))
         }
         .buttonStyle(.plain)
+    }
+
+    /// No game window is being read: no picture, no map. Say so, with the way to fix it.
+    private var blind: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                Image(systemName: "eye.slash").foregroundStyle(gold)
+                Text("Claude can't see the game: no game window is chosen.").font(.system(size: 12, weight: .semibold))
+                Spacer(minLength: 4)
+                Button("Choose game window") { model.chooseGameWindow() }
+                    .buttonStyle(.plain).font(.system(size: 12, weight: .semibold)).foregroundStyle(.black)
+                    .padding(.horizontal, 10).padding(.vertical, 5).background(Capsule().fill(gold))
+            }
+            if !model.canFindWindow {
+                Text("To find it by itself every time, allow Maple Atlas Companion in System Settings › Privacy & Security › Screen Recording, then reopen it.")
+                    .font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.07)))
+        .padding(.horizontal, 12).padding(.top, 8)
     }
 
     // MARK: Talking
